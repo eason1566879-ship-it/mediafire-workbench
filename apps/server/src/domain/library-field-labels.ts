@@ -1,0 +1,15 @@
+export const libraryExtensionLabels:Readonly<Record<string,string>>={
+  'profile:region':'地区',
+  'profile:resourceTypes':'资源类型',
+  'profile:recommendation':'综合推荐度',
+  'profile:reason':'理由',
+  'profile:creatorTypes':'达人类型',
+  'profile:referenceRebate':'参考返点',
+  'profile:invoice':'开票资料',
+  'profile:source':'资料来源',
+  'payload:referenceRebate':'原表参考返点',
+  'payload:platform':'记录平台',
+  'payload:priceBasis':'价格口径',
+  'payload:screenshotUrl':'案例截图链接',
+  'payload:referencePrice':'参考价格',
+};

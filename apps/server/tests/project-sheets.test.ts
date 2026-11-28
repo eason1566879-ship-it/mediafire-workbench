@@ -1,0 +1,186 @@
+import {afterEach,beforeEach,describe,expect,it} from 'vitest';
+import {freshTestDb} from './helpers.js';
+import {bindProjectSheet,isProjectSheetSyncing,previewProjectSheet,projectSheetAttention,projectSheetView,syncProjectSheet} from '../src/services/project-sheets.js';
+
+describe('项目提号表',()=>{
+ let fixture:ReturnType<typeof freshTestDb>;
+ const url='https://test.feishu.cn/wiki/testbook?sheet=sheetA';
+ const pgy='https://pgy.xiaohongshu.com/solar/pre-trade/blogger-detail/account10';
+ const header=['记录编号','达人昵称','蒲公英链接','项目','达人是否可接','二核确认合作','审稿进度','发布时间','平台报价','结算价','说明'];
+ const main=['r1','合成达人','点击查看（'+pgy+'?track_id=1）','甲','是','1','已发布','#REF!','0','800','一篇'];
+ const other=['r2','同名线索','','乙','否','1','','','','100','第二篇'];
+ const book=(rows:string[][])=>async()=>({sheets:[{sheetId:'sheetA',title:'工作表',revision:'1',rows}]});
+ beforeEach(()=>{
+   fixture=freshTestDb();
+   const add=fixture.db.prepare("INSERT INTO projects(id,name,created_at,updated_at) VALUES(?,?,'2026-01-01','2026-01-01')");
+   add.run('a','项目甲');add.run('b','项目乙');
+ });
+ afterEach(()=>fixture.cleanup());
+ it('预览只读，精确区分原表事实、费用与待补日期，保留未知原列',async()=>{
+   const reader=book([header,main,other,['','','','','','','','','800','800','合计']]);
+   const p=await previewProjectSheet(fixture.db,'a',{url},reader);
+   expect(p.total).toBe(2);
+   expect(p.warnings.join('')).toContain('1');
+   expect(p.rows[0]).toMatchObject({status:'已发布',publishedAt:null,creatorId:null});
+   expect(p.rows[0].attention).toContain('发布日期待同步');
+   expect(p.rows[1].status).toBe('达人不可接');
+   expect(fixture.db.prepare('SELECT count(*) n FROM creators').get()).toEqual({n:0});
+   expect(projectSheetView(fixture.db).sources).toEqual([]);
+   const a=await bindProjectSheet(fixture.db,'a',{url,scope:{field:'项目',value:'甲'}},reader);
+   expect(a.rows).toHaveLength(1);
+   expect(a.rows[0].creatorId).toBeTruthy();
+   expect(a.rows[0].values['平台报价']).toBe('0');
+   expect(a.rows[0].sourceUrl).toContain('sheet=sheetA&range=A2');
+   expect(a.changes).toHaveLength(0);
+   const next=main.slice();next[7]='2026/11/02';next[2]=pgy+'?track_id=2';
+   const b=await syncProjectSheet(fixture.db,'a',a.sources[0].id,book([[...header,'授权范围'],other,[...next,'图文']]));
+   expect(b.rows[0]).toMatchObject({key:a.rows[0].key,creatorId:a.rows[0].creatorId,publishedAt:'2026-11-02',rowNo:3,attention:[]});
+   expect(b.rows[0].values['授权范围']).toBe('图文');
+   expect(b.changes[0]).toMatchObject({kind:'updated',fields:expect.arrayContaining(['发布时间','授权范围'])});
+   expect(fixture.db.prepare('SELECT count(*) n FROM creators').get()).toEqual({n:1});
+ });
+ it('同一达人在两项目和同表两行独立，调序、撤行、冲突与重复同步保留正确结果',async()=>{
+   const extra=[...main];extra[0]='r2';extra[10]='另一篇';
+   const a=await bindProjectSheet(fixture.db,'a',{url},book([header,main,extra]));
+   const b=await bindProjectSheet(fixture.db,'b',{url:'https://test.feishu.cn/wiki/second',sheetId:'sheetA'},book([header,main]));
+   expect(b.rows[0].creatorId).toEqual(a.rows[0].creatorId);
+   expect(projectSheetView(fixture.db,{creatorId:a.rows[0].creatorId!}).rows).toHaveLength(3);
+   const reordered=await syncProjectSheet(fixture.db,'a',a.sources[0].id,book([header,extra,main]));
+   expect(reordered.changes).toEqual([]);
+   expect(reordered.rows.map(r=>r.key)).toEqual(a.rows.map(r=>r.key).reverse());
+   const final=await syncProjectSheet(fixture.db,'a',a.sources[0].id,book([header,extra]));
+   expect(final.changes).toMatchObject([{kind:'removed',key:a.rows[0].key}]);
+   const unchanged=await syncProjectSheet(fixture.db,'a',a.sources[0].id,book([header,extra]));
+   expect(unchanged.changes).toEqual(final.changes);
+   const updated={...a.sources[0].mapping,oneMeansYes:{confirmed:true}};
+   const conflict=await bindProjectSheet(fixture.db,'a',{url,mapping:updated},book([header,other]));
+   expect(conflict.rows[0].attention).toContain('表内进度冲突');
+   expect(conflict.rows[0].creatorId).toBeNull();
+ });
+ it('第二项目中的列顺序、别名、金额单位和分组表头均可不同，同一账号跨项目自动关联',async()=>{
+   const a=await bindProjectSheet(fixture.db,'a',{url},book([header,main]));
+   const columns=['博主名称','预算明细','','','进度追踪','','','','','博主主页','报价','状态','品牌独有字段'];
+   const lower=['','刊例报价（元）','平台服务费（元）','最终结算金额','客户反馈','审核进展','首发排期','上线日期','达人是否接单','','','',''];
+   const row=['另一个昵称','2000','200','3200','已通过','待二审','9月','','可接单',pgy+'?track_id=b','10','3','仅用于此项目'];
+   const merges=[{startRow:0,endRow:0,startColumn:1,endColumn:3},{startRow:0,endRow:0,startColumn:4,endColumn:8},{startRow:0,endRow:1,startColumn:0,endColumn:0}];
+   const reader=async()=>({sheets:[{sheetId:'newSheet',title:'新的提号表',revision:'1',rows:[columns,lower,row],merges}]});
+   const b=await bindProjectSheet(fixture.db,'b',{url:'https://test.feishu.cn/wiki/other?sheet=newSheet'},reader);
+   expect(b.sources[0].mapping.fields).toMatchObject({name:'博主名称',profile:'博主主页',quote:'预算明细 / 刊例报价（元）',
+     fee:'预算明细 / 平台服务费（元）',settlement:'预算明细 / 最终结算金额',review:'进度追踪 / 审核进展',accept:'进度追踪 / 达人是否接单',
+     brand:'进度追踪 / 客户反馈',schedule:'进度追踪 / 首发排期',publishedAt:'进度追踪 / 上线日期'});
+   expect(Object.values(b.sources[0].mapping.fields)).not.toContain('报价');
+   expect(Object.values(b.sources[0].mapping.fields)).not.toContain('状态');
+   expect(b.rows[0]).toMatchObject({creatorId:a.rows[0].creatorId,status:'待二审',values:{'品牌独有字段':'仅用于此项目'}});
+   expect(projectSheetView(fixture.db,{creatorId:a.rows[0].creatorId!}).rows.map(r=>r.projectId).sort()).toEqual(['a','b']);
+   expect(projectSheetAttention(fixture.db,1).map(r=>r.projectId)).toEqual(['a']);
+   fixture.db.prepare("UPDATE projects SET status='archived' WHERE id='a'").run();
+   expect(projectSheetAttention(fixture.db,1)).toEqual([]);
+ });
+ it('读取错误、丢失范围与并发刷新保留最近完整快照，成功后恢复',async()=>{
+   const view=await bindProjectSheet(fixture.db,'a',{url,scope:{field:'项目',value:'甲'}},book([header,main]));
+   const id=view.sources[0].id;
+   let release!:()=>void;
+   const wait=new Promise<void>(r=>{release=r;});
+   const slow=syncProjectSheet(fixture.db,'a',id,async()=>{await wait;throw Error('private transport payload');});
+   expect(isProjectSheetSyncing(fixture.db)).toBe(true);
+   await expect(syncProjectSheet(fixture.db,'a',id,book([header,main]))).rejects.toThrow('正在读取');
+   release();await expect(slow).rejects.toThrow();
+   expect(isProjectSheetSyncing(fixture.db)).toBe(false);
+   expect(projectSheetView(fixture.db).sources[0].lastError).not.toContain('private');
+   expect(projectSheetView(fixture.db).rows[0].key).toBe(view.rows[0].key);
+   await expect(syncProjectSheet(fixture.db,'a',id,book([[...header.slice(0,3),'新的范围',...header.slice(4)],main]))).rejects.toThrow('项目范围');
+   const recovered=await syncProjectSheet(fixture.db,'a',id,book([header,main]));
+   expect(recovered.sources[0]).toMatchObject({lastError:null,version:2});
+ });
+ it('同工作表范围不可重叠，缺列或单元格不可用时仅保留已有证据',async()=>{
+   const reader=book([header,main,other]);
+   await bindProjectSheet(fixture.db,'a',{url,scope:{field:'项目',value:'甲'}},reader);
+   await expect(bindProjectSheet(fixture.db,'b',{url},reader)).rejects.toThrow('其他项目');
+   const b=await bindProjectSheet(fixture.db,'b',{url,scope:{field:'项目',value:'乙'}},reader);
+   const changedHeader=[...header];changedHeader[6]='新审稿列';
+   const changed=[...other];changed[4]='飞书未返回此值';changed[7]='图片（见飞书原行）';
+   const updated=await syncProjectSheet(fixture.db,'b',b.sources[0].id,book([changedHeader,changed]));
+   expect(updated.rows[0]).toMatchObject({publishedAt:null,status:'进度未填写',creatorId:null});
+   expect(updated.rows[0].attention).toContain('原列有变更');
+   expect(updated.rows[0].values['新审稿列']).toBe('');
+ });
+ it('没有记录 ID 时按强账号和原行内容跟踪；相同昵称和重复业务 ID 不会合并达人',async()=>{
+   const fields=['达人昵称','主页链接','记录编号','审稿进度'];
+   const profile='https://www.xiaohongshu.com/user/profile/synthetic';
+   const first=['合成测试',profile,'重复编号','审稿中'];
+   const second=['合成测试',profile,'重复编号','待发布'];
+   const namesake=['合成测试','','重复编号','已发布'];
+   const initial=await bindProjectSheet(fixture.db,'a',{url},book([fields,first,second,namesake]));
+   expect(initial.rows.map(r=>r.creatorId)).toEqual([initial.rows[0].creatorId,initial.rows[0].creatorId,null]);
+   expect(initial.rows[0].creatorId).toBeTruthy();
+   const changed=['改过昵称',profile,'重复编号','已发布'];
+   const next=await syncProjectSheet(fixture.db,'a',initial.sources[0].id,book([fields,namesake,second,changed]));
+   expect(next.rows.map(r=>r.key)).toEqual([initial.rows[2].key,initial.rows[1].key,initial.rows[0].key]);
+   expect(next.changes).toMatchObject([{kind:'updated',key:initial.rows[0].key}]);
+   expect(fixture.db.prepare('SELECT display_name FROM creators WHERE id=?').get(next.rows[2].creatorId)).toEqual({display_name:'合成测试'});
+ });
+ it('归档后阻止读取前和读取中途的绑定与同步，保留正式快照和手工资料',async()=>{
+   const view=await bindProjectSheet(fixture.db,'a',{url},book([header,main]));
+   const archived=()=>fixture.db.prepare("UPDATE projects SET status='archived' WHERE id='a'").run();
+   const next=main.slice();next[1]='变更后的称呼';
+   await expect(syncProjectSheet(fixture.db,'a',view.sources[0].id,async()=>{
+     archived();
+     return book([header,next])();
+   })).rejects.toThrow('已归档');
+   let calls=0;
+   await expect(bindProjectSheet(fixture.db,'a',{url},async()=>{calls++;return book([header,next])();})).rejects.toThrow('已归档');
+   expect(calls).toBe(0);
+   expect(projectSheetView(fixture.db,{projectId:'a'})).toEqual(view);
+ });
+ it('表头改名、新列和主动取消的对应关系按来源独立处理，无法识别昵称时不会清空名单',async()=>{
+   const old=['达人昵称','二核确认合作','审稿进度','记录编号','主页链接'];
+   const input={url,mapping:{fields:{name:old[0],confirmed:old[1],recordId:old[3],profile:old[4]},oneMeansYes:{confirmed:true}}};
+   const first=await bindProjectSheet(fixture.db,'a',input,book([old,['仅有昵称','1','已发布','r1','']]));
+   expect(first.rows[0].status).toBe('已确认合作');
+   const id=first.sources[0].id;
+   const changed=['博主名称','最终确认合作','审稿进度','记录编号','主页链接','发布时间'];
+   const r=['仅有昵称','1','已发布','r1','',''];
+   const next=await syncProjectSheet(fixture.db,'a',id,book([changed,r]));
+   expect(next.sources[0].mapping.fields).toMatchObject({name:'博主名称',confirmed:'最终确认合作',publishedAt:'发布时间'});
+   expect(next.sources[0].mapping.fields.review).toBeUndefined();
+   expect(next.sources[0].mapping.oneMeansYes?.confirmed).toBeUndefined();
+   expect(next.rows[0]).toMatchObject({name:'仅有昵称',key:first.rows[0].key,status:'进度未填写'});
+   r[5]='2026-11-01';
+   const complete=await syncProjectSheet(fixture.db,'a',id,book([changed,r]));
+   expect(complete.rows[0]).toMatchObject({status:'已发布',publishedAt:'2026-11-01'});
+   const unrecognized=['新团队称呼',...changed.slice(1)];
+   await expect(syncProjectSheet(fixture.db,'a',id,book([unrecognized,r]))).rejects.toThrow('重新对应达人昵称');
+   const pending=projectSheetView(fixture.db);
+   expect(pending.rows).toEqual(complete.rows);
+   expect(pending.sources[0].version).toBe(complete.sources[0].version);
+   expect((await previewProjectSheet(fixture.db,'a',{url},book([unrecognized,r]))).headers).toContain('新团队称呼');
+ });
+ it('同一工作簿的 wiki 与 sheets 地址共享项目绑定、行身份、范围约束，另一本同名表独立',async()=>{
+   const read=async()=>({...(await book([header,main,other])()),title:'同名工作簿',spreadsheetToken:'sameDoc'});
+   const initial=await bindProjectSheet(fixture.db,'a',{url,scope:{field:'项目',value:'甲'}},read);
+   const alias='https://test.feishu.cn/sheets/sameDoc?sheet=sheetA';
+   const again=await bindProjectSheet(fixture.db,'a',{url:alias},read);
+   expect(again.sources).toHaveLength(1);
+   expect(again.sources[0].id).toBe(initial.sources[0].id);
+   expect(again.rows).toHaveLength(1);
+   expect(again.rows[0].key).toBe(initial.rows[0].key);
+   await expect(bindProjectSheet(fixture.db,'b',{url:alias},read)).rejects.toThrow('已连接其他项目');
+   const b=await bindProjectSheet(fixture.db,'b',{url:alias,scope:{field:'项目',value:'乙'}},read);
+   expect(b.rows).toHaveLength(1);
+   const independent=await bindProjectSheet(fixture.db,'b',{url:'https://test.feishu.cn/wiki/otherBook?sheet=sheetA'},async()=>({...await read(),spreadsheetToken:'secondDoc'}));
+   expect(independent.sources).toHaveLength(2);
+   await expect(syncProjectSheet(fixture.db,'a',initial.sources[0].id,async()=>({...await read(),spreadsheetToken:'retargeted'}))).rejects.toThrow('指向不同工作簿');
+ });
+ it('资源原行仍指向已合并旧档案时，蒲公英匹配到最终主档案',async()=>{
+   const add=fixture.db.prepare("INSERT INTO creators(id,display_name,created_at,updated_at) VALUES(?,?,'2026-01-01','2026-01-01')");
+   add.run('old','旧档案');add.run('mid','中间档案');add.run('primary','主档案');
+   const merge=fixture.db.prepare("INSERT INTO merge_redirects(old_id,new_id,created_at) VALUES(?,?,'2026-01-01')");
+   merge.run('old','mid');merge.run('mid','primary');
+   fixture.db.prepare("INSERT INTO feishu_sheets(sheet_id,title,position,hidden,kind,headers_json) VALUES('resources','资源',0,0,'creators',?)").run(JSON.stringify(['后台链接']));
+   fixture.db.prepare("INSERT INTO feishu_rows(row_key,row_no,values_json,creator_id,sheet_id) VALUES('record',2,?,'old','resources')").run(JSON.stringify([pgy+'?track_id=old']));
+   const result=await bindProjectSheet(fixture.db,'a',{url},book([header,main]));
+   expect(result.rows[0].creatorId).toBe('primary');
+   expect(fixture.db.prepare('SELECT COUNT(*) n FROM creators').get()).toEqual({n:3});
+ });
+});
+

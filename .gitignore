@@ -1,0 +1,61 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build output
+dist/
+dist-ssr/
+apps/web/dist/
+apps/server/dist/
+build/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Env / secrets
+.env
+.env.local
+.env.*.local
+.env.*
+!.env.example
+
+# Local runtime data (never commit real user data)
+data/
+*.sqlite
+*.sqlite3
+*.db
+*.sqlite-wal
+*.sqlite-shm
+backups/
+output/
+evidence/
+deliverables/
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.tsv
+*.zip
+*.sqlite-*
+*.sqlite3-*
+*.db-*
+*.pem
+*.key
+.playwright-cli/
+evidence/rd1-validation/*-workspace-*/
+
+# Test / coverage
+coverage/
+.vitest/

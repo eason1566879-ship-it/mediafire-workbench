@@ -1,0 +1,25 @@
+/* DSH-style message actions adapted to CreatorDesk's existing light theme. */
+.ad-message-footer {display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:var(--ad-muted);font-size:12px;padding:3px 0}
+.ad-message-icon,.ad-export {display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:6px;border-radius:6px;color:var(--ad-muted)}
+.ad-message-icon:hover,.ad-export:hover {background:#f0f3f8;color:var(--ad-ink)}
+.ad-message-icon:disabled,.ad-export:disabled {opacity:.45;cursor:default}
+.ad-message-footer time {margin-left:4px;color:#7c8797;font-size:11px}
+.ad-token-pill {display:inline-flex;align-items:center;gap:5px;border-radius:6px;background:#f2f4f8;padding:5px 8px;color:#58667c;font-variant-numeric:tabular-nums}
+.ad-token-pill:hover {background:#e9eef7}
+.ad-token-panel {width:min(380px,calc(100vw - 32px));padding:14px 16px;color:#334155;font-size:13px;border-radius:12px;box-shadow:0 8px 30px #23334c24}
+.ad-token-panel header {display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid #e4e9f1}
+.ad-token-panel dl {display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px 18px;font-variant-numeric:tabular-nums}
+.ad-token-panel dt {color:#728097}
+.ad-token-panel dd {text-align:right;overflow-wrap:anywhere}
+.ad-token-panel dl>p {grid-column:1/-1;color:#728097}
+.ad-session-head .ad-export {display:inline-flex;width:auto;height:30px;margin-left:auto;font-size:12px;flex:none;white-space:nowrap}
+.ad-session {position:relative}
+.ad-jump {position:absolute;right:26px;bottom:calc(100% + 8px);display:grid;place-items:center;width:32px;height:32px;border:1px solid #dce3ef;border-radius:50%;background:#fff;box-shadow:0 3px 10px #24355118;color:#52647a}
+.ad-bottom {position:relative}
+.ad-message-footer button:focus-visible,.ad-export:focus-visible,.ad-jump:focus-visible {outline:2px solid #6383cf;outline-offset:2px}
+.ad-messages {gap:30px}
+.ad-answer {gap:12px}
+.ad-prose {line-height:1.8;gap:1em}
+.ad-prose h3 {margin-top:.55em;font-size:1.15em}
+.ad-prose li+li {margin-top:.35em}
+@media(max-width:540px){.ad-messages {gap:24px}.ad-export span {display:none}.ad-message-footer {gap:4px}}

@@ -1,0 +1,35 @@
+.commerce-export {
+  --identity-width: 9rem;
+  max-width: 100%;
+  isolation: isolate;
+}
+
+.commerce-export .rd-table {
+  table-layout: fixed;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.commerce-export :is(th, td):nth-child(-n+2) {
+  position: sticky;
+  left: 0;
+  width: var(--identity-width);
+  background: var(--card, white);
+  z-index: 1;
+}
+
+.commerce-export :is(th, td):nth-child(2) {
+  left: var(--identity-width);
+  box-shadow: 1px 0 var(--border);
+}
+
+.commerce-export th:nth-child(-n+2) {
+  z-index: 2;
+}
+
+@media (max-width: 700px) {
+  .commerce-export {
+    --identity-width: 7rem;
+  }
+}

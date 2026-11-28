@@ -1,0 +1,23 @@
+{
+  "name": "creatordesk",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "MediaFire · 本地优先的个人媒介项目与达人关系工作台",
+  "workspaces": [
+    "apps/web",
+    "apps/server"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w apps/web",
+    "dev:server": "npm run dev -w apps/server",
+    "dev:all": "concurrently -k -n web,server -c blue,magenta \"npm run dev -w apps/web\" \"npm run dev -w apps/server\"",
+    "build": "npm run build -w apps/web && npm run build -w apps/server",
+    "start": "npm run start -w apps/server",
+    "typecheck": "npm run typecheck -w apps/web && npm run typecheck -w apps/server",
+    "test": "npm run test -w apps/web && npm run test -w apps/server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}

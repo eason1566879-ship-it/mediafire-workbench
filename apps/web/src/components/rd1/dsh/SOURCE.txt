@@ -1,0 +1,1 @@
+These two formatter modules come from @deepseek-ai/dsh-client-ui-chat 0.2.2-rc.5, packages/client/ui-chat/src/client/chat in https://github.com/deepseek-ai/deepseek-harness. Only the slot translator type imports were replaced with local types. The original MIT license is included alongside the source.
